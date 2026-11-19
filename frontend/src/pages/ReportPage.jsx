@@ -35,7 +35,8 @@ const MISSING_CHECKS = [
 
 const hasAnything = (f, files) =>
   files.length > 0 || !!f.category || f.source_labels.length > 0 || f.observation_methods.length > 0 ||
-  [f.observation_details, f.account, f.approx_date, f.location, f.people_involved].some((s) => s.trim());
+  !!f.minor_involved || !!f.immediate_danger || f.date_unknown || f.location_unknown || f.assistance.filed_with_assistance ||
+  [f.observation_details, f.account, f.approx_date, f.location, f.people_involved, f.contact_name, f.contact_value].some((s) => s.trim());
 
 const MissingDialog = ({ missing, onBack, onClose, onSubmitAnyway }) => (
   <AlertDialog open={missing.length > 0} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -147,7 +148,7 @@ export default function ReportPage() {
     setMissing([]);
     setError(""); setBusy(true);
     try {
-      const { data } = await api.post("/public/reports", form);
+      const { data } = await api.post("/public/reports", { ...form, has_attachments: files.length > 0 });
       const results = [];
       for (const f of files) {
         const fd = new FormData();

@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 2 tested the type-of-observation section and the all-optional report with the missing-fields dialog, across backend and frontend. Backend: 28/28 pytest pass (7 new + 21 regression; the 2 regex tests from iteration 1 now pass). Frontend: all 9 observation checkboxes and the details textarea render. Empty submit shows the inline report-form-error with no dialog. A partial submit opens report-missing-dialog with the correct list. 'Go back and check' closes the dialog, does not submit, and scrolls to sec-category. 'Submit anyway' shows the case receipt. A full form (with a PNG attached) submits with no dialog and the evidence uploads. Staff case detail shows How observed, Observation details and Left blank by reporter (hidden on the full case). The case list shows the 'Some fields left blank' and 'Spiritual / sensory witness' flags. The confession flow still works. One functional gap: if the user only answers the safety radios (e.g. 'Is anyone in immediate danger? Yes'), the form blocks the submit as empty.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/public/reports", "issue": "Accepts a fully empty payload {} (200) and creates an empty case (confirmed: CG-8QFR-XCP3). The frontend blocks this, but direct API calls can create empty cases (spam/noise within the 8/hour rate limit). Consider a server-side 'at least one field' check, kept consistent with the frontend rule."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ReportPage hasAnything()", "issue": "minor_involved, immediate_danger, date_unknown, location_unknown, accuracy_ack, contact fields and assistance are not counted as 'something'. A user who only selects 'Is anyone in immediate danger? Yes' (or only 'child involved: Yes', or only gives contact details) gets 'Please share at least something before submitting.' and cannot submit. This goes against 'no field required, submit with whatever info they have', and it blocks the most urgent minimal report. Reproduced in the UI.", "selector": "[data-testid='report-form-error']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_observation_optional.py", "/app/backend/tests/test_community_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "In ReportPage.jsx hasAnything(), also count minor_involved, immediate_danger, date_unknown, location_unknown, accuracy_ack, the contact fields (when not anonymous) and assistance.filed_with_assistance, so a danger-only report can be submitted (it then reaches the missing dialog)",
+    "Optional: add a backend check that rejects a fully empty report, consistent with the frontend"
+  ],
+  "critical_code_review_comments": [
+    "The missing-field labels differ between the frontend (MISSING_CHECKS) and the backend (missing list). That is acceptable, but the two lists have to be kept in sync by hand. Consider sharing the keys",
+    "The rate limit now runs after validation (iteration 1 fix confirmed: invalid observation method returns 422 before rate_limit)",
+    "spiritual_or_sensory_witness covers spiritual_sight, angel_of_god, felt_in_body and smelled, but not 'heard' or 'from_a_distance'. Confirm this is intended",
+    "An empty-category case is stored as category 'not_given' and urgency 'standard', unless danger is yes (then urgent: verified)"
+  ],
+  "updated_files": ["/app/backend/tests/test_community_api.py (test_report_validation updated: accuracy_ack is no longer required, now checks invalid category -> 422)", "/app/backend/tests/test_observation_optional.py (new)"],
+  "success_rate": {"backend": "100% (28/28)", "frontend": "~95% (all requested flows pass; the danger-only submit is blocked)"},
+  "test_credentials": "Admin f.b.fisher73@gmail.com / FisherAdmin2026 works",
+  "seed_data_creation": "TEST_ reports created via the API and UI: CG-H4PP-ZKMS (partial, danger=yes, spiritual sight), CG-9Q83-V9QS (full, with a PNG attachment), CG-8QFR-XCP3 (empty payload), plus several pytest cases; confession CG-8KMS-JBA2. Cleared db.rate_events several times. No seeded data modified.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && REACT_APP_BACKEND_URL=<url> python -m pytest tests/ -n 0. Clear db.rate_events (test_database) before UI submits. To reproduce the open bug: /report -> choose report -> click report-danger-yes only -> submit -> inline error appears instead of the missing dialog.",
+  "rca of the issue": "ReportPage.jsx line 36: hasAnything() checks only files, category, source_labels, observation_methods and five text fields. The radio/checkbox answers (safety questions, unknown toggles, accuracy, contact) are left out, so a form with only those answers counts as empty and submit() returns early with the error. Fix: add those fields to hasAnything."
+}

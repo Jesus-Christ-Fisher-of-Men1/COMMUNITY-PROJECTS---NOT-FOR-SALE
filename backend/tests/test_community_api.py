@@ -94,7 +94,8 @@ class TestPublic:
         assert report["urgency"] == "priority"
 
     def test_report_validation(self):
-        r = requests.post(f"{API}/public/reports", json=report_payload(accuracy_ack=False))
+        # all fields are optional now (iteration 2); invalid enum values still 422
+        r = requests.post(f"{API}/public/reports", json=report_payload(category="TEST_bogus"))
         assert r.status_code == 422
 
     def test_status_and_wrong_code(self, report):

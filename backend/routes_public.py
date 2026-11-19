@@ -62,6 +62,7 @@ class ReportIn(BaseModel):
     contact_safety_notes: str = Field(default="", max_length=1000)
     assistance: Assistance = Assistance()
     accuracy_ack: bool = False
+    has_attachments: bool = False
 
 
 class ConfessionIn(BaseModel):
@@ -137,6 +138,12 @@ async def submit_report(body: ReportIn, request: Request):
     if any(m not in OBSERVATION_METHODS for m in body.observation_methods):
         raise HTTPException(status_code=422, detail="Unknown observation type.")
     assistance = _assistance_doc(body.assistance)
+    has_anything = (body.category or body.source_labels or body.observation_methods or body.minor_involved or body.immediate_danger
+                    or body.date_unknown or body.location_unknown or assistance["filed_with_assistance"] or body.has_attachments
+                    or any(s.strip() for s in (body.observation_details, body.account, body.approx_date, body.location,
+                                               body.people_involved, body.contact_name, body.contact_value)))
+    if not has_anything:
+        raise HTTPException(status_code=422, detail="Please share at least something before submitting.")
     await rate_limit(request, "submit", 8, 60)
     missing = [label for label, empty in [
         ("kind of concern", not body.category), ("how they know", not body.source_labels),
