@@ -1,116 +1,111 @@
-import asyncio
-from contextlib import suppress
-from fastapi import FastAPI, APIRouter, Query
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import ASCENDING, DESCENDING, IndexModel
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
+from dotenv import load_dotenv
 
+load_dotenv(Path(__file__).parent / ".env")
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+import asyncio
+import logging
+import os
+from contextlib import suppress
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+from fastapi import FastAPI, APIRouter
+from pymongo import ASCENDING, DESCENDING, IndexModel
+from starlette.middleware.cors import CORSMiddleware
 
-# One entry per collection: every field a route filters, sorts or dedupes on. Add the index in the same edit as the query.
+from core import db, client, iso, new_id, hash_password, init_storage
+from routes_auth import router as auth_router
+from routes_public import router as public_router
+from routes_staff import router as staff_router
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
+
 INDEXES: dict[str, list[IndexModel]] = {
-    "status_checks": [
-        IndexModel([("id", ASCENDING)], name="id", unique=True),
-        IndexModel([("timestamp", DESCENDING)], name="timestamp_desc"),
-    ],
+    "users": [IndexModel([("email", ASCENDING)], name="email", unique=True), IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "login_attempts": [IndexModel([("identifier", ASCENDING)], name="identifier")],
+    "rate_events": [IndexModel([("key", ASCENDING), ("at", DESCENDING)], name="key_at"), IndexModel([("at", ASCENDING)], name="at_ttl", expireAfterSeconds=86400)],
+    "cases": [IndexModel([("case_id", ASCENDING)], name="case_id", unique=True), IndexModel([("created_at", DESCENDING)], name="created_desc"),
+              IndexModel([("status", ASCENDING), ("urgency", ASCENDING)], name="status_urgency")],
+    "reports": [IndexModel([("case_id", ASCENDING)], name="case_id", unique=True), IndexModel([("digest", ASCENDING)], name="digest")],
+    "contacts": [IndexModel([("case_id", ASCENDING)], name="case_id", unique=True)],
+    "confessions": [IndexModel([("case_id", ASCENDING)], name="case_id", unique=True)],
+    "evidence": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("case_id", ASCENDING)], name="case_id")],
+    "notes": [IndexModel([("case_id", ASCENDING), ("created_at", ASCENDING)], name="case_created")],
+    "referrals": [IndexModel([("case_id", ASCENDING), ("created_at", ASCENDING)], name="case_created")],
+    "supplements": [IndexModel([("case_id", ASCENDING), ("created_at", ASCENDING)], name="case_created")],
+    "prayer_requests": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status_created")],
+    "scriptures": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("order", ASCENDING)], name="order")],
+    "audit_events": [IndexModel([("seq", ASCENDING)], name="seq", unique=True), IndexModel([("record_id", ASCENDING)], name="record_id")],
 }
+
+ADAPT_NOTE = "Adapted from KJV: divine names and pronouns capitalized"
+SEED_VERSES = [
+    ("Psalm 46:1", "God is our refuge and strength, a very present help in trouble.", "GOD is our refuge and strength, a very present help in trouble."),
+    ("Micah 6:8", "He hath shewed thee, O man, what is good; and what doth the LORD require of thee, but to do justly, and to love mercy, and to walk humbly with thy God?",
+     "HE hath shewed thee, O man, what is good; and what doth the LORD require of thee, but to do justly, and to love mercy, and to walk humbly with thy GOD?"),
+    ("Galatians 6:2", "Bear ye one another's burdens, and so fulfil the law of Christ.", ""),
+    ("Proverbs 31:9", "Open thy mouth, judge righteously, and plead the cause of the poor and needy.", ""),
+    ("Isaiah 1:17", "Learn to do well; seek judgment, relieve the oppressed, judge the fatherless, plead for the widow.", ""),
+    ("Ephesians 4:32", "And be ye kind one to another, tenderhearted, forgiving one another, even as God for Christ's sake hath forgiven you.",
+     "And be ye kind one to another, tenderhearted, forgiving one another, even as GOD for Christ's sake hath forgiven you."),
+    ("Romans 12:21", "Be not overcome of evil, but overcome evil with good.", ""),
+]
 
 
 async def ensure_indexes() -> None:
     for collection, models in INDEXES.items():
-        for model in models:  # one at a time so a bad spec skips only itself
+        for model in models:
             try:
                 await db[collection].create_indexes([model])
-            except Exception as exc:  # never block boot on an index; the log line names what to fix
-                logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
+            except Exception as exc:
+                logger.error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
 
-# Create the main app without a prefix
+
+async def seed() -> None:
+    email = os.environ["ADMIN_EMAIL"].strip().lower()
+    if not await db.users.find_one({"email": email}, {"_id": 1}):
+        await db.users.insert_one({"id": new_id(), "email": email, "name": "Administrator", "role": "admin", "active": True,
+                                   "password_hash": hash_password(os.environ["ADMIN_PASSWORD"]), "created_at": iso()})
+    if await db.scriptures.count_documents({}) == 0:
+        await db.scriptures.insert_many([{"id": new_id(), "reference": ref, "original_text": orig, "adapted_text": adapted,
+                                          "adaptation_note": ADAPT_NOTE if adapted else "", "active": True, "order": i, "created_at": iso()}
+                                         for i, (ref, orig, adapted) in enumerate(SEED_VERSES)])
+
+
 app = FastAPI()
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-# Add your routes to the router instead of directly to app
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"service": "community-concerns", "ok": True}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
-
-# Include the router in the main app
+api_router.include_router(auth_router)
+api_router.include_router(public_router)
+api_router.include_router(staff_router)
 app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=[os.environ["FRONTEND_URL"]],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("startup")
-async def start_index_build():
-    app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+async def startup():
+    await ensure_indexes()
+    await seed()
+    try:
+        await asyncio.to_thread(init_storage)
+        logger.info("Storage initialized")
+    except Exception as exc:
+        logger.error("Storage init failed: %s", exc)
+
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    app.state.index_task.cancel()  # stop a build still running before its client closes
-    with suppress(asyncio.CancelledError):
-        await app.state.index_task
     client.close()

@@ -9,12 +9,22 @@ module.exports = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        serif: ['"Source Serif 4"', 'Georgia', 'serif'],
+        sans: ['"Work Sans"', 'system-ui', 'sans-serif']
+      },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)'
       },
       colors: {
+        ink: { DEFAULT: '#25342e', soft: '#3a4a43' },
+        paper: { DEFAULT: '#f6f4ed', deep: '#eee9db', warm: '#e7e0cc' },
+        clay: { DEFAULT: '#a74e35', dark: '#8a3f2a', light: '#f3e3dc' },
+        sage: { DEFAULT: '#5d7566', light: '#e3e8df' },
+        line: '#dcded4',
+        slate: { muted: '#58665f' },
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {
