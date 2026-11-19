@@ -36,8 +36,8 @@ export const Field = ({ label, htmlFor, hint, children, optional }) => (
   </div>
 );
 
-export const FormSection = ({ number, title, children, description }) => (
-  <section className="grid gap-6 border-t border-line py-10 md:grid-cols-[220px_minmax(0,1fr)] md:gap-12">
+export const FormSection = ({ number, title, children, description, id }) => (
+  <section id={id} className="scroll-mt-36 grid gap-6 border-t border-line py-10 md:grid-cols-[220px_minmax(0,1fr)] md:gap-12">
     <div>
       <p className="font-serif text-3xl text-clay/80">{number}</p>
       <h2 className="mt-1 font-sans text-base font-semibold md:text-lg">{title}</h2>

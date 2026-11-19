@@ -138,6 +138,8 @@ async def case_detail(case_id: str, user: dict = Depends(require_roles(*CASE_ROL
         r = await db.reports.find_one({"case_id": case_id}, {"_id": 0})
         out["submission"] = {
             "source_labels": r["source_labels"], "account": dec(r["account_enc"]), "approx_date": r["approx_date"],
+            "observation_methods": r.get("observation_methods", []), "observation_details": dec(r.get("observation_details_enc", "")),
+            "missing_fields": r.get("missing_fields", []),
             "date_unknown": r["date_unknown"], "location": dec(r["location_enc"]), "location_unknown": r["location_unknown"],
             "people_involved": dec(r["people_involved_enc"]), "minor_involved": r["minor_involved"],
             "immediate_danger": r["immediate_danger"], "assistance": _assistance_view(r.get("assistance")), "created_at": r["created_at"],

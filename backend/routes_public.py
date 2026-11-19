@@ -17,7 +17,10 @@ CATEGORIES = [
     "other_safety", "unsure",
 ]
 SOURCE_LABELS = ["observed", "disclosed_to_me", "heard_from_another", "personally_experienced"]
+OBSERVATION_METHODS = ["natural_sight", "spiritual_sight", "angel_of_god", "present_in_person", "from_a_distance",
+                       "felt_in_body", "smelled", "heard", "other_way"]
 YNU = Literal["yes", "no", "unsure"]
+YNU_OPT = Literal["yes", "no", "unsure", ""]
 PUBLIC_STATUS = {
     "received": "Received — waiting for a person to review it",
     "in_review": "Being reviewed by a trained person",
@@ -40,23 +43,25 @@ class Assistance(BaseModel):
 
 
 class ReportIn(BaseModel):
-    category: str
-    source_labels: List[str] = Field(min_length=1)
-    account: str = Field(min_length=10, max_length=12000)
+    category: str = ""
+    source_labels: List[str] = []
+    observation_methods: List[str] = []
+    observation_details: str = Field(default="", max_length=4000)
+    account: str = Field(default="", max_length=12000)
     approx_date: str = Field(default="", max_length=200)
     date_unknown: bool = False
     location: str = Field(default="", max_length=500)
     location_unknown: bool = False
     people_involved: str = Field(default="", max_length=3000)
-    minor_involved: YNU
-    immediate_danger: YNU
+    minor_involved: YNU_OPT = ""
+    immediate_danger: YNU_OPT = ""
     anonymous: bool = True
     contact_name: str = Field(default="", max_length=200)
     contact_method: str = Field(default="", max_length=50)
     contact_value: str = Field(default="", max_length=300)
     contact_safety_notes: str = Field(default="", max_length=1000)
     assistance: Assistance = Assistance()
-    accuracy_ack: bool
+    accuracy_ack: bool = False
 
 
 class ConfessionIn(BaseModel):
@@ -125,20 +130,30 @@ async def _case_by_access(case_id: str, access_code: str) -> dict:
 
 @router.post("/reports")
 async def submit_report(body: ReportIn, request: Request):
-    if body.category not in CATEGORIES:
-        raise HTTPException(status_code=422, detail="Please choose a category, or 'Not sure'.")
+    if body.category and body.category not in CATEGORIES:
+        raise HTTPException(status_code=422, detail="Unknown category.")
     if any(s not in SOURCE_LABELS for s in body.source_labels):
         raise HTTPException(status_code=422, detail="Unknown source label.")
-    if not body.accuracy_ack:
-        raise HTTPException(status_code=422, detail="Please confirm you have described only what you know.")
-    if not body.anonymous and not body.contact_value.strip():
-        raise HTTPException(status_code=422, detail="Add a safe way to contact you, or choose to stay anonymous.")
+    if any(m not in OBSERVATION_METHODS for m in body.observation_methods):
+        raise HTTPException(status_code=422, detail="Unknown observation type.")
     assistance = _assistance_doc(body.assistance)
     await rate_limit(request, "submit", 8, 60)
-    digest = _digest(body.account)
+    missing = [label for label, empty in [
+        ("kind of concern", not body.category), ("how they know", not body.source_labels),
+        ("how observed", not body.observation_methods and not body.observation_details.strip()),
+        ("what happened", not body.account.strip()), ("date", not body.approx_date.strip() and not body.date_unknown),
+        ("location", not body.location.strip() and not body.location_unknown), ("people involved", not body.people_involved.strip()),
+        ("child involved question", not body.minor_involved), ("danger question", not body.immediate_danger),
+        ("contact details", not body.anonymous and not body.contact_value.strip()), ("accuracy confirmation", not body.accuracy_ack),
+    ] if empty]
+    digest = _digest(body.account) if body.account.strip() else ""
     flags = []
-    if await db.reports.find_one({"digest": digest}, {"_id": 1}):
+    if digest and await db.reports.find_one({"digest": digest}, {"_id": 1}):
         flags.append("possible_duplicate")
+    if missing:
+        flags.append("incomplete_submission")
+    if any(m in ("spiritual_sight", "angel_of_god", "felt_in_body", "smelled") for m in body.observation_methods):
+        flags.append("spiritual_or_sensory_witness")
     if body.minor_involved == "yes":
         flags.append("minor_involved")
     if body.immediate_danger == "yes":
@@ -147,9 +162,11 @@ async def submit_report(body: ReportIn, request: Request):
         flags.append("filed_with_assistance")
     urgency = "urgent" if body.immediate_danger == "yes" else (
         "priority" if body.minor_involved == "yes" or body.category in ("abuse_or_neglect", "possible_incest") else "standard")
-    case, code = await _new_case("report", body.category, urgency, flags)
+    case, code = await _new_case("report", body.category or "not_given", urgency, flags)
     await db.reports.insert_one({
         "case_id": case["case_id"], "source_labels": body.source_labels, "account_enc": enc(body.account),
+        "observation_methods": body.observation_methods, "observation_details_enc": enc(body.observation_details),
+        "missing_fields": missing,
         "approx_date": "" if body.date_unknown else body.approx_date, "date_unknown": body.date_unknown,
         "location_enc": "" if body.location_unknown else enc(body.location), "location_unknown": body.location_unknown,
         "people_involved_enc": enc(body.people_involved), "minor_involved": body.minor_involved,

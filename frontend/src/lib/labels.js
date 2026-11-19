@@ -20,6 +20,18 @@ export const SOURCE_LABELS = [
   { value: "personally_experienced", label: "It happened to me", hint: "Personally experienced" },
 ];
 
+export const OBSERVATION_METHODS = [
+  { value: "natural_sight", label: "With my natural eyes (natural sight)" },
+  { value: "spiritual_sight", label: "With spiritual sight: I have a spiritual eye and saw something spiritual" },
+  { value: "angel_of_god", label: "While operating as an angel of GOD" },
+  { value: "present_in_person", label: "I was physically present" },
+  { value: "from_a_distance", label: "I was away from them, but I still saw or witnessed it" },
+  { value: "felt_in_body", label: "I felt something in my body" },
+  { value: "smelled", label: "I smelled something" },
+  { value: "heard", label: "I heard something" },
+  { value: "other_way", label: "Another way (describe below)" },
+];
+
 export const YNU = [
   { value: "yes", label: "Yes" },
   { value: "no", label: "No" },
@@ -49,6 +61,8 @@ export const FLAG_LABELS = {
   immediate_danger_reported: "Immediate danger reported",
   filed_with_assistance: "Filed with assistance",
   others_at_risk_reported: "Others may be at risk",
+  incomplete_submission: "Some fields left blank",
+  spiritual_or_sensory_witness: "Spiritual / sensory witness",
 };
 
-export const labelOf = (list, value) => list.find((x) => x.value === value)?.label || value;
+export const labelOf = (list, value) => list.find((x) => x.value === value)?.label || (value === "not_given" ? "Not given" : value);

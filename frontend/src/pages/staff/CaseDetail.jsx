@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Download } from "lucide-react";
 import { toast } from "sonner";
 import { api, fmtDate, formatError } from "@/lib/api";
-import { CATEGORIES, SOURCE_LABELS, labelOf } from "@/lib/labels";
+import { CATEGORIES, SOURCE_LABELS, OBSERVATION_METHODS, labelOf } from "@/lib/labels";
 import { UrgencyBadge, StatusBadge, FlagChips } from "@/components/staff/Badges";
 import { CaseActions } from "@/pages/staff/CaseActions";
 import { CaseRecords } from "@/pages/staff/CaseRecords";
@@ -22,7 +22,10 @@ const Assistance = ({ a }) => a?.filed_with_assistance ? (
 const ReportView = ({ s, contact }) => (
   <>
     <dl>
+      {s.missing_fields?.length > 0 && <Row k="Left blank by reporter" v={s.missing_fields.join(", ")} testid="case-missing-fields" />}
       <Row k="Source" v={s.source_labels.map((x) => labelOf(SOURCE_LABELS, x)).join("; ")} />
+      <Row k="How observed" v={(s.observation_methods || []).map((x) => labelOf(OBSERVATION_METHODS, x)).join("; ")} testid="case-observation-methods" />
+      <Row k="Observation details" v={s.observation_details} testid="case-observation-details" />
       <Row k="Original account" v={s.account} testid="case-original-account" />
       <Row k="Approx. date" v={s.date_unknown ? "Reporter does not know" : s.approx_date} />
       <Row k="Location" v={s.location_unknown ? "Reporter does not know" : s.location} />
