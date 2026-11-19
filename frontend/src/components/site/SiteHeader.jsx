@@ -29,7 +29,7 @@ const EmergencyLink = ({ onClick }) => (
     to="/emergency"
     onClick={onClick}
     data-testid="nav-emergency-link"
-    className="rounded-full border border-clay px-3.5 py-1.5 text-[13px] font-semibold text-clay transition-colors hover:bg-clay hover:text-white"
+    className="whitespace-nowrap rounded-full border border-clay px-3 py-1.5 text-[12.5px] font-semibold text-clay transition-colors hover:bg-clay hover:text-white"
   >
     Emergency Help
   </Link>
@@ -38,7 +38,7 @@ const EmergencyLink = ({ onClick }) => (
 export const SiteHeader = () => {
   const [open, setOpen] = useState(false);
   return (
-    <header className="border-b border-line bg-paper/90 backdrop-blur-md sticky top-0 z-40">
+    <header className="border-b border-line bg-paper/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-6 px-5 py-4 sm:px-10">
         <Brand />
         <nav aria-label="Main" className="hidden items-center gap-5 xl:flex">

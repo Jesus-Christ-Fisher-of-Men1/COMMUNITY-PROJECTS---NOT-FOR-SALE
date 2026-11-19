@@ -35,8 +35,10 @@ export default function SiteLayout() {
   return (
     <div className="flex min-h-screen flex-col">
       <a href="#main" className="skip-link" data-testid="skip-to-content-link">Skip to main content</a>
-      <SafetyBar />
-      <SiteHeader />
+      <div className="sticky top-0 z-40">
+        <SafetyBar />
+        <SiteHeader />
+      </div>
       <main id="main" className="flex-1">
         <Outlet />
       </main>

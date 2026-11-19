@@ -1,0 +1,49 @@
+{
+  "summary": "First full run (backend + frontend). Backend: 21 pytest cases, 19 pass. The 2 failures are the same bug: regex injection in search. Frontend: every requested flow works end to end. Checked: home, nav, scripture rotate/pause/prev/next, quick exit, report flow with client validation, 911 alert and PNG upload, receipt, confession flow, prayer form (ack required), status with wrong/right code, supplement shown to staff, staff login (wrong pw error), triage update with required reason, escalation, notes, referrals, evidence download (integrity check passed toast), Team creation of 3 roles, RBAC in the UI for reviewer/prayer_moderator/safeguarding_lead, audit verify (Intact), scripture add/suggest/deactivate (hidden publicly), prayer approve, and the 390px mobile layout (no horizontal overflow, mobile menu works).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/staff/audit?q=(", "issue": "500 Internal Server Error. The user's q is passed straight to Mongo $regex without escaping, so OperationFailure 'Regular expression is invalid'. Reproduced in the UI too: typing '(' in the audit filter shows a 'Request failed with status code 500' toast. Fix: re.escape(q)."},
+      {"endpoint": "GET /api/staff/cases?q=(", "issue": "500. Only '-' is escaped before $regex. Fix: re.escape(q)."},
+      {"endpoint": "POST /api/public/cases/{id}/evidence, GET /api/staff/evidence/{id}/download", "issue": "put_object/get_object use synchronous requests (timeouts up to 120s) inside async handlers, which blocks the event loop for every user during uploads/downloads. Wrap them in asyncio.to_thread."},
+      {"endpoint": "POST /api/auth/logout, /api/auth/change-password", "issue": "JWTs are stateless and never revoked. The refresh token stays valid for 8h after logout or a password change."},
+      {"endpoint": "POST /api/public/reports|confessions|prayer", "issue": "rate_limit runs before validation, so 422 validation failures use up the user's submit quota (8/hour)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AuditLog filter", "issue": "Special regex chars cause a 500 error toast (backend root cause above)", "selector": "[data-testid='audit-filter-input']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Public pages (desktop + mobile)", "issues": ["The SafetyBar that holds the QUICK EXIT button is not sticky. It scrolls away while the user fills a long report/confession form; only the header stays fixed. Quick exit should always be reachable (make the bar sticky, or put quick exit in the sticky header). Consider an Esc-key shortcut too."]},
+      {"screen": "Staff sidebar", "issues": ["The subtitle always reads 'Reviewer dashboard', even for prayer moderators and admins."]},
+      {"screen": "Public pages console", "issues": ["Repeated 401 console errors from /auth/me and refresh on public pages (AuthProvider probes the session for anonymous visitors). Harmless but noisy; skip the probe outside /staff."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_community_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Escape user search input with re.escape before $regex in routes_staff.list_cases and audit_log (fixes the 500s)",
+    "Make the quick-exit button always visible (sticky safety bar)",
+    "Run put_object/get_object via asyncio.to_thread",
+    "Optional: move rate_limit after validation; server-side token revocation on logout/password change; role-aware sidebar subtitle"
+  ],
+  "critical_code_review_comments": [
+    "routes_staff.py:122 and :325 use unescaped regex (500 / ReDoS risk)",
+    "core.py put_object/get_object block the event loop (sync requests in async route)",
+    "upload_evidence reads the whole file into memory before checking size. Fine at 10MB, but consider streaming / a Content-Length precheck",
+    "The webp magic check only looks for 'RIFF' (WAV/AVI also pass). Check bytes 8-12 == 'WEBP'",
+    "The MAX_FILES_PER_CASE check is count-then-insert (race allows >5 under concurrency)",
+    "The audit chain relies on an in-process asyncio.Lock. With more than 1 worker, concurrent writes would collide on the unique seq index (500)",
+    "Case history only shows events whose record_id == case_id, so evidence.uploaded (record_id = evidence id) is missing from case history",
+    "Playbook checks pass: bcrypt $2b$, httpOnly+Secure+SameSite=None cookies, CORS allows credentials with an explicit origin, 5-fail lockout returns 429, and seed only inserts the admin if missing"
+  ],
+  "updated_files": ["/app/backend/tests/test_community_api.py"],
+  "success_rate": {"backend": "90% (19/21)", "frontend": "~97% (all flows pass; only the audit-filter special-char error)"},
+  "test_credentials": "Admin f.b.fisher73@gmail.com / FisherAdmin2026 worked",
+  "seed_data_creation": "TEST_ reports/confessions/prayer/supplements/notes/referrals/evidence created via the public API and UI (case IDs e.g. CG-XZ8G-TMGV, CG-C9UD-T7SR, CG-ZM7Y-EMQZ, CG-8SBY-DPNH, CG-W68E-FRGV). TEST_ staff accounts test_*_<run>@example.com and test_ui_*_<rn>@example.com were created and then deactivated. Inactive TEST_ scripture verses added. Cleared db.rate_events once, as allowed. No seeded/admin data modified.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && REACT_APP_BACKEND_URL=... python -m pytest tests/test_community_api.py -n 0 (must be serial; module fixtures share state). The suite uses ~3 submit-bucket hits and 4 status hits per run; clear db.rate_events if you get 429. test_bad_search_regex/test_audit_bad_regex will pass once re.escape is applied.",
+  "rca of the issue": "Search 500: routes_staff.py passes the raw q to {'$regex': q}. Mongo raises OperationFailure for invalid patterns such as '('. Repro: GET /api/staff/audit?q=( as admin -> 500 (backend.err.log shows 'Regular expression is invalid: missing closing parenthesis'). Mitigation: re.escape(q[:40])."
+}

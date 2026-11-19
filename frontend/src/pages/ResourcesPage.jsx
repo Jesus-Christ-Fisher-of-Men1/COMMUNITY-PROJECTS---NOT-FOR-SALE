@@ -60,7 +60,7 @@ export default function ResourcesPage() {
       <PageHeader eyebrow="Resources" title="Respect, boundaries, and where to turn." intro="Plain guidance for students, families, staff, and anyone who wants to do the right thing." testid="resources-page-title" />
       <Container className="grid max-w-6xl gap-12 lg:grid-cols-[240px_minmax(0,1fr)]">
         <nav aria-label="Resource topics" className="hidden lg:block">
-          <ul className="sticky top-28 space-y-2 text-sm">
+          <ul className="sticky top-36 space-y-2 text-sm">
             {SECTIONS.map((s, i) => <li key={s.id}><a href={`#res-${s.id}`} className="text-slate-muted hover:text-clay">{String(i + 1).padStart(2, "0")} · {s.title}</a></li>)}
           </ul>
         </nav>

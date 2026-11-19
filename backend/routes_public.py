@@ -1,5 +1,6 @@
 import os
 import re
+import asyncio
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Form
@@ -124,7 +125,6 @@ async def _case_by_access(case_id: str, access_code: str) -> dict:
 
 @router.post("/reports")
 async def submit_report(body: ReportIn, request: Request):
-    await rate_limit(request, "submit", 8, 60)
     if body.category not in CATEGORIES:
         raise HTTPException(status_code=422, detail="Please choose a category, or 'Not sure'.")
     if any(s not in SOURCE_LABELS for s in body.source_labels):
@@ -134,6 +134,7 @@ async def submit_report(body: ReportIn, request: Request):
     if not body.anonymous and not body.contact_value.strip():
         raise HTTPException(status_code=422, detail="Add a safe way to contact you, or choose to stay anonymous.")
     assistance = _assistance_doc(body.assistance)
+    await rate_limit(request, "submit", 8, 60)
     digest = _digest(body.account)
     flags = []
     if await db.reports.find_one({"digest": digest}, {"_id": 1}):
@@ -167,10 +168,10 @@ async def submit_report(body: ReportIn, request: Request):
 
 @router.post("/confessions")
 async def submit_confession(body: ConfessionIn, request: Request):
-    await rate_limit(request, "submit", 8, 60)
     if not body.own_conduct_ack or not body.review_ack:
         raise HTTPException(status_code=422, detail="Please confirm both acknowledgements before submitting.")
     assistance = _assistance_doc(body.assistance)
+    await rate_limit(request, "submit", 8, 60)
     urgency = "urgent" if body.others_at_risk == "yes" else "priority"
     flags = ["others_at_risk_reported"] if body.others_at_risk == "yes" else []
     case, code = await _new_case("confession", "own_conduct", urgency, flags)
@@ -202,7 +203,7 @@ async def upload_evidence(case_id: str, request: Request, access_code: str = For
         raise HTTPException(status_code=400, detail="The file contents do not match its type.")
     evidence_id = new_id()
     path = f"{os.environ['APP_STORAGE_PREFIX']}/evidence/{case['case_id']}/{evidence_id}.{ext}"
-    result = put_object(path, data, ALLOWED_EXT[ext])
+    result = await asyncio.to_thread(put_object, path, data, ALLOWED_EXT[ext])
     digest = sha256_hex(data)
     await db.evidence.insert_one({
         "id": evidence_id, "case_id": case["case_id"], "storage_path": result["path"],
@@ -236,9 +237,9 @@ async def add_supplement(body: SupplementIn, request: Request):
 
 @router.post("/prayer")
 async def submit_prayer(body: PrayerIn, request: Request):
-    await rate_limit(request, "prayer", 6, 60)
     if not body.no_allegations_ack:
         raise HTTPException(status_code=422, detail="Please confirm your request does not name or accuse anyone.")
+    await rate_limit(request, "prayer", 6, 60)
     pid = new_id()
     await db.prayer_requests.insert_one({
         "id": pid, "first_name": body.first_name.strip(), "request_enc": enc(body.request),

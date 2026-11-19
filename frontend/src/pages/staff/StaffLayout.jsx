@@ -31,7 +31,7 @@ export default function StaffLayout() {
         <div className="flex h-full flex-col gap-6 p-5">
           <div>
             <p className="text-[11px] font-bold tracking-[0.16em] text-paper/80">{ORG_NAME}</p>
-            <p className="mt-1 font-serif text-lg italic">Reviewer dashboard</p>
+            <p className="mt-1 font-serif text-lg italic">{user.role === "prayer_moderator" ? "Prayer moderation" : user.role === "admin" ? "Admin dashboard" : "Reviewer dashboard"}</p>
           </div>
           <nav aria-label="Staff" className="flex flex-wrap gap-1 lg:flex-col">
             {links.map(({ to, label, icon: Icon, id, end }) => (

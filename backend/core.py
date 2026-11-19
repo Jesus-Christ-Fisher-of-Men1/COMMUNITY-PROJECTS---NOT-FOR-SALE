@@ -85,13 +85,13 @@ def verify_password(plain: str, hashed: str) -> bool:
     return bcrypt.checkpw(plain.encode(), hashed.encode())
 
 
-def create_access_token(user_id: str, email: str) -> str:
-    payload = {"sub": user_id, "email": email, "exp": now() + timedelta(minutes=15), "type": "access"}
+def create_access_token(user_id: str, email: str, tv: int = 0) -> str:
+    payload = {"sub": user_id, "email": email, "tv": tv, "exp": now() + timedelta(minutes=15), "type": "access"}
     return jwt.encode(payload, os.environ["JWT_SECRET"], algorithm=JWT_ALGORITHM)
 
 
-def create_refresh_token(user_id: str) -> str:
-    payload = {"sub": user_id, "exp": now() + timedelta(hours=8), "type": "refresh"}
+def create_refresh_token(user_id: str, tv: int = 0) -> str:
+    payload = {"sub": user_id, "tv": tv, "exp": now() + timedelta(hours=8), "type": "refresh"}
     return jwt.encode(payload, os.environ["JWT_SECRET"], algorithm=JWT_ALGORITHM)
 
 
@@ -116,8 +116,8 @@ async def get_current_user(request: Request) -> dict:
     if payload.get("type") != "access":
         raise HTTPException(status_code=401, detail="Invalid session")
     user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
-    if not user or not user.get("active", True):
-        raise HTTPException(status_code=401, detail="Account not available")
+    if not user or not user.get("active", True) or payload.get("tv", 0) != user.get("token_version", 0):
+        raise HTTPException(status_code=401, detail="Session no longer valid")
     return user
 
 

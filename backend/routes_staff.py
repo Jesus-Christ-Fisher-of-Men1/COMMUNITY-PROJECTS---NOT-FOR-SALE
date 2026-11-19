@@ -1,3 +1,5 @@
+import re
+import asyncio
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -119,7 +121,7 @@ async def list_cases(user: dict = Depends(require_roles(*CASE_ROLES)), intake_ty
     if urgency in URGENCIES:
         query["urgency"] = urgency
     if q:
-        query["case_id"] = {"$regex": q.strip().upper().replace("-", "\\-")[:20]}
+        query["case_id"] = {"$regex": re.escape(q.strip().upper()[:20])}
     if mine:
         query["assigned_to"] = user["id"]
     cases = await db.cases.find(query, {"_id": 0, "access_code_hash": 0, "recused": 0}).sort("created_at", -1).to_list(500)
@@ -242,7 +244,7 @@ async def download_evidence(evidence_id: str, user: dict = Depends(require_roles
     if not ev:
         raise HTTPException(status_code=404, detail="File not found")
     await _load_case(ev["case_id"], user)
-    data, _ = get_object(ev["storage_path"])
+    data, _ = await asyncio.to_thread(get_object, ev["storage_path"])
     intact = sha256_hex(data) == ev["sha256"]
     await db.evidence.update_one({"id": evidence_id}, {"$push": {"custody": {"at": iso(), "actor": user["email"], "action": "downloaded", "integrity_ok": intact}}})
     await audit(user["email"], "evidence.downloaded", "case", ev["case_id"], f"evidence={evidence_id} integrity_ok={intact}")
@@ -314,7 +316,10 @@ async def update_user(user_id: str, body: UserUpdate, user: dict = Depends(requi
         changes["password_hash"] = hash_password(body.password)
     if not changes:
         raise HTTPException(status_code=400, detail="Nothing changed.")
-    await db.users.update_one({"id": user_id}, {"$set": changes})
+    update = {"$set": changes}
+    if body.password or body.active is False or body.role:
+        update["$inc"] = {"token_version": 1}
+    await db.users.update_one({"id": user_id}, update)
     detail = ", ".join(f"{k}={v}" for k, v in changes.items() if k != "password_hash") + (" password_reset" if body.password else "")
     await audit(user["email"], "user.updated", "user", user_id, detail)
     return public_user({**target, **changes})
@@ -322,7 +327,8 @@ async def update_user(user_id: str, body: UserUpdate, user: dict = Depends(requi
 
 @router.get("/audit")
 async def audit_log(user: dict = Depends(require_roles("admin")), limit: int = Query(200, ge=1, le=1000), q: Optional[str] = None):
-    query = {"$or": [{"record_id": {"$regex": q[:40]}}, {"action": {"$regex": q[:40]}}, {"actor": {"$regex": q[:40]}}]} if q else {}
+    pattern = re.escape(q[:40]) if q else ""
+    query = {"$or": [{"record_id": {"$regex": pattern}}, {"action": {"$regex": pattern}}, {"actor": {"$regex": pattern}}]} if q else {}
     return await db.audit_events.find(query, {"_id": 0}).sort("seq", -1).to_list(limit)
 
 

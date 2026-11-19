@@ -31,7 +31,7 @@ export default function EmergencyPage() {
       <Container className="max-w-5xl space-y-16">
         <ul className="grid gap-4 md:grid-cols-2">{CONTACTS.map((c) => <Contact key={c.id} c={c} />)}</ul>
         <p className="text-sm text-slate-muted" data-testid="emergency-local-note">National contacts are listed. Verified local contacts for your area will be added once the organization has approved them.</p>
-        <section id="leave-safely" className="scroll-mt-28 grid gap-8 border-t border-line pt-12 md:grid-cols-[260px_minmax(0,1fr)]">
+        <section id="leave-safely" className="scroll-mt-36 grid gap-8 border-t border-line pt-12 md:grid-cols-[260px_minmax(0,1fr)]">
           <h2 className="text-3xl font-semibold">Leaving this site safely</h2>
           <div className="space-y-4">
             <Callout tone="ink">
