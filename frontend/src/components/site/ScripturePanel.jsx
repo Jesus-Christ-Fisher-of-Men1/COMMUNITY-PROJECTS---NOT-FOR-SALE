@@ -43,7 +43,12 @@ export const ScripturePanel = ({ dark = false }) => {
         <button className={btn} onClick={() => go(1)} aria-label="Next verse" data-testid="scripture-next-button"><ChevronRight className="h-4 w-4" /></button>
         <span className={`ml-2 text-xs ${dark ? "text-paper/60" : "text-slate-muted"}`}>{(i % verses.length) + 1} / {verses.length}</span>
       </div>
-      <p className={`mt-4 text-xs ${dark ? "text-paper/60" : "text-slate-muted"}`}>Scripture is optional support. It does not replace emergency, medical, safeguarding or legal help.</p>
+      <div className={`mt-5 border-t pt-4 ${dark ? "border-paper/15" : "border-line"}`} data-testid="scripture-support-note">
+        <p className={`font-serif text-base font-semibold italic ${dark ? "text-[#e9b6a5]" : "text-clay"}`}>Stop and Pray, calling on JESUS CHRIST.</p>
+        <p className={`mt-1.5 text-xs leading-relaxed ${dark ? "text-paper/70" : "text-slate-muted"}`}>
+          The Word of GOD is our help and our required support. When the Lord leads you to go further for emergency, medical, safeguarding or legal help, please do so without delay.
+        </p>
+      </div>
     </figure>
   );
 };
