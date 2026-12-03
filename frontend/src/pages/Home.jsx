@@ -3,10 +3,13 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/site/Layout";
 import { ScripturePanel } from "@/components/site/ScripturePanel";
+import { RoutesPanel } from "@/components/site/RoutesPanel";
+
+export const PURPOSE = "Our purpose is to honor GOD by helping victims, witnesses, and concerned community members tell the proper authorities about suspected crimes and find support. Tell what you experienced, what you saw, or what someone told you. It is okay to say ‘I don’t know.’ The receiving authority decides what action to take. You may contact an agency directly, without opening an account or seeking permission from us or an attorney.";
 
 const PATHS = [
   { n: "01", to: "/report", id: "report", title: "Report a concern about someone else", body: "Something you saw, heard, were told, or experienced. You can stay anonymous." },
-  { n: "02", to: "/confessions", id: "confession", title: "Confess your own conduct", body: "Describe only what you did, in your own words. Separate from reports about others." },
+  { n: "02", to: "/confessions", id: "confession", title: "Confession and repentance", body: "Turn to JESUS CHRIST in prayer, privately. Nothing is typed or sent." },
   { n: "03", to: "/prayer", id: "prayer", title: "Ask for prayer", body: "A private request, read by a moderator. Never shown publicly." },
   { n: "04", to: "/resources", id: "resources", title: "Learn and find help", body: "Respect and boundaries, when to report, and support for everyone, faith-based or not." },
 ];
@@ -107,10 +110,21 @@ const Steps = () => (
   </Container>
 );
 
+const Purpose = () => (
+  <section className="bg-paper-deep">
+    <Container className="grid gap-6 py-16 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <p className="eyebrow">Why this program exists</p>
+      <p className="font-serif text-xl leading-relaxed sm:text-2xl" data-testid="home-purpose-copy">{PURPOSE}</p>
+    </Container>
+  </section>
+);
+
 export default function Home() {
   return (
     <>
       <Hero />
+      <Container className="py-16"><RoutesPanel /></Container>
+      <Purpose />
       <Paths />
       <IsIsnt />
       <Steps />

@@ -27,32 +27,24 @@ const CopyLine = ({ label, value, testid }) => {
   );
 };
 
-export const CaseReceipt = ({ receipt, kind, uploads = [] }) => (
+export const CaseReceipt = ({ receipt, kind }) => (
   <div className="fade-up space-y-8" data-testid="case-receipt">
     <div className="grain overflow-hidden rounded-xl bg-ink p-6 text-paper sm:p-10">
       <p className="eyebrow !text-[#e9b6a5]">Receipt · {kind}</p>
       <h2 className="mt-3 text-3xl font-semibold sm:text-4xl">Your {kind} has been received securely.</h2>
-      <p className="mt-3 max-w-xl text-paper/80">A trained person will review it. Save the two items below now. They will not be shown again and we cannot recover them.</p>
+      <p className="mt-3 max-w-xl text-paper/90" data-testid="receipt-received-by">Received by: <strong>{receipt.received_by}</strong>{receipt.recipients ? ` (${receipt.recipients})` : ""}.</p>
+      <p className="mt-2 max-w-xl text-paper/80">It has not been sent to any agency. If staff contact an agency, that is a separate step, recorded separately. Save the two items below now. They will not be shown again and we cannot recover them.</p>
       <div className="mt-6">
         <CopyLine label="Case ID" value={receipt.case_id} testid="receipt-case-id" />
         <CopyLine label="Secret access code" value={receipt.access_code} testid="receipt-access-code" />
       </div>
     </div>
-    {uploads.length > 0 && (
-      <ul className="space-y-1 text-sm" data-testid="receipt-upload-results">
-        {uploads.map((u) => (
-          <li key={u.name} className={u.ok ? "text-sage" : "text-clay"}>
-            {u.ok ? "Attached" : "Not attached"}: {u.name} {u.error ? `— ${u.error}` : ""}
-          </li>
-        ))}
-      </ul>
-    )}
     <div className="grid gap-8 md:grid-cols-2">
       <div>
         <h3 className="font-sans text-base font-semibold">What happens next</h3>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-[15px] leading-relaxed text-ink/90">
-          <li>A trained reviewer looks at it. Nothing is decided automatically.</li>
-          <li>Safeguarding review, referral, or reporting required by law may follow.</li>
+          <li>Program staff read it. Nothing is decided automatically, and staff do not judge whether a report is true. That is for the receiving authority.</li>
+          <li>If the law requires it, staff will report to the Florida Abuse Hotline or law enforcement promptly. For any other referral, staff ask your permission first.</li>
           <li>You can check a basic status, or add information, using your case ID and access code.</li>
         </ol>
       </div>

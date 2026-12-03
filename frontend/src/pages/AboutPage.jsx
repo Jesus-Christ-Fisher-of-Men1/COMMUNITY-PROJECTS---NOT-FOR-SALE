@@ -1,19 +1,21 @@
 import { PageHeader, Container, Callout } from "@/components/site/Layout";
 import { ORG_NAME } from "@/lib/labels";
+import { PURPOSE } from "@/pages/Home";
 
 const PRINCIPLES = [
-  ["People review, not machines", "No report is rejected or judged by an algorithm. Flags such as possible duplicates only prompt a closer human look."],
+  ["People review, not machines", "No report is rejected or judged by a computer. Staff send concerns to the proper authority, which decides what action to take."],
   ["A submission is not proof", "We never decide guilt, cause an arrest, or present a concern as established fact."],
   ["Nothing is published", "Names and allegations are never made public. Any referral or disclosure follows documented policy and the law."],
   ["Independent handling", "Concerns about staff, clergy, or anyone connected to the organization are handled by people without a conflict of interest."],
-  ["Separate records", "Reports, confessions, reviewer findings and referrals are kept as different records. Corrections are added, never overwritten."],
+  ["Separate records", "Reports, staff notes and agency contacts are kept as different records. Corrections are added, never overwritten."],
+  ["Volunteer ministry", "This is a free, nonprofit service. No money changes hands, and accounts are never sold or used for publicity, films, fundraising or advertising."],
   ["Protected by design", "Sensitive details are encrypted, contact details are stored separately, and every staff action is written to a tamper-evident log."],
 ];
 
 export default function AboutPage() {
   return (
     <>
-      <PageHeader eyebrow="About" title="An intake and safeguarding service, offered with care." intro={`${ORG_NAME} offers a respectful place to receive concerns, offer support, and pass them to qualified people for review.`} testid="about-page-title" />
+      <PageHeader eyebrow="About · Why this program exists" title={ORG_NAME} intro={PURPOSE} testid="about-page-title" />
       <Container className="max-w-6xl space-y-16">
         <ul className="grid gap-x-12 gap-y-10 md:grid-cols-2 lg:grid-cols-3">
           {PRINCIPLES.map(([t, b], i) => (
@@ -25,8 +27,8 @@ export default function AboutPage() {
           ))}
         </ul>
         <Callout tone="clay" title="Pre-launch status" testid="about-prelaunch-notice">
-          This service is being prepared for the United States. It is reviewed by legal counsel and safeguarding professionals
-          before it fully opens. Reporting duties, retention, identity checks and referral agreements are set by that review.
+          This is a Florida pilot serving Southwest Florida. Staffed reporting opens only when staff hours, recipients, record-keeping
+          and routing are in place. The direct reporting routes are always available.
         </Callout>
       </Container>
     </>

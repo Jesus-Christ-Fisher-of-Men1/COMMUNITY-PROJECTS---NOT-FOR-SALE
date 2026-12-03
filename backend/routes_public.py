@@ -3,11 +3,12 @@ import re
 import asyncio
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel, Field
 
 from core import (db, iso, new_id, enc, sha256_hex, gen_case_id, gen_access_code, hash_code,
-                  audit, rate_limit, put_object)
+                  audit, rate_limit)
+from routes_program import get_program
 
 router = APIRouter(prefix="/public")
 
@@ -43,7 +44,11 @@ class Assistance(BaseModel):
 
 
 class ReportIn(BaseModel):
+    jurisdiction: Literal["FL", "OTHER"] = "FL"
     category: str = ""
+    person_location: str = Field(default="", max_length=1000)
+    approximate_age: str = Field(default="", max_length=100)
+    follow_up_request: str = Field(default="", max_length=1000)
     source_labels: List[str] = []
     observation_methods: List[str] = []
     observation_details: str = Field(default="", max_length=4000)
@@ -106,16 +111,17 @@ def _assistance_doc(a: Assistance) -> dict:
             "person_consented": a.person_consented, "scope": a.scope}
 
 
-async def _new_case(intake_type: str, category: str, urgency: str, flags: list) -> tuple[dict, str]:
+async def _new_case(intake_type: str, category: str, urgency: str, flags: list, jurisdiction: str) -> tuple[dict, str]:
     code = gen_access_code()
     case_id = gen_case_id()
     while await db.cases.find_one({"case_id": case_id}, {"_id": 1}):
         case_id = gen_case_id()
     case = {
         "id": new_id(), "case_id": case_id, "intake_type": intake_type, "category": category,
-        "status": "received", "urgency": urgency, "jurisdiction": "USA", "assigned_to": None,
+        "status": "received", "urgency": urgency, "jurisdiction": jurisdiction, "assigned_to": None,
         "assigned_name": None, "flags": flags, "conflict_flag": False, "safeguarding_escalated": False,
         "recused": [], "public_status_note": "", "access_code_hash": hash_code(code),
+        "required_routes": [], "completed_routes": [],
         "created_at": iso(), "updated_at": iso(),
     }
     await db.cases.insert_one(case)
@@ -131,6 +137,9 @@ async def _case_by_access(case_id: str, access_code: str) -> dict:
 
 @router.post("/reports")
 async def submit_report(body: ReportIn, request: Request):
+    program = await get_program()
+    if not program["intake_open"]:
+        raise HTTPException(status_code=503, detail="Staffed reporting is not open yet. Please use the direct reporting routes on this page.")
     if body.category and body.category not in CATEGORIES:
         raise HTTPException(status_code=422, detail="Unknown category.")
     if any(s not in SOURCE_LABELS for s in body.source_labels):
@@ -139,9 +148,9 @@ async def submit_report(body: ReportIn, request: Request):
         raise HTTPException(status_code=422, detail="Unknown observation type.")
     assistance = _assistance_doc(body.assistance)
     has_anything = (body.category or body.source_labels or body.observation_methods or body.minor_involved or body.immediate_danger
-                    or body.date_unknown or body.location_unknown or assistance["filed_with_assistance"] or body.has_attachments
-                    or any(s.strip() for s in (body.observation_details, body.account, body.approx_date, body.location,
-                                               body.people_involved, body.contact_name, body.contact_value)))
+                    or body.date_unknown or body.location_unknown or assistance["filed_with_assistance"]
+                    or any(s.strip() for s in (body.observation_details, body.account, body.approx_date, body.location, body.person_location,
+                                               body.approximate_age, body.people_involved, body.contact_name, body.contact_value)))
     if not has_anything:
         raise HTTPException(status_code=422, detail="Please share at least something before submitting.")
     await rate_limit(request, "submit", 8, 60)
@@ -150,6 +159,7 @@ async def submit_report(body: ReportIn, request: Request):
         ("how observed", not body.observation_methods and not body.observation_details.strip()),
         ("what happened", not body.account.strip()), ("date", not body.approx_date.strip() and not body.date_unknown),
         ("location", not body.location.strip() and not body.location_unknown), ("people involved", not body.people_involved.strip()),
+        ("where the person can be found", not body.person_location.strip()), ("approximate age", not body.approximate_age.strip()),
         ("child involved question", not body.minor_involved), ("danger question", not body.immediate_danger),
         ("contact details", not body.anonymous and not body.contact_value.strip()), ("accuracy confirmation", not body.accuracy_ack),
     ] if empty]
@@ -169,14 +179,15 @@ async def submit_report(body: ReportIn, request: Request):
         flags.append("filed_with_assistance")
     urgency = "urgent" if body.immediate_danger == "yes" else (
         "priority" if body.minor_involved == "yes" or body.category in ("abuse_or_neglect", "possible_incest") else "standard")
-    case, code = await _new_case("report", body.category or "not_given", urgency, flags)
+    case, code = await _new_case("report", body.category or "not_given", urgency, flags, body.jurisdiction)
     await db.reports.insert_one({
         "case_id": case["case_id"], "source_labels": body.source_labels, "account_enc": enc(body.account),
         "observation_methods": body.observation_methods, "observation_details_enc": enc(body.observation_details),
         "missing_fields": missing,
         "approx_date": "" if body.date_unknown else body.approx_date, "date_unknown": body.date_unknown,
         "location_enc": "" if body.location_unknown else enc(body.location), "location_unknown": body.location_unknown,
-        "people_involved_enc": enc(body.people_involved), "minor_involved": body.minor_involved,
+        "people_involved_enc": enc(body.people_involved), "person_location_enc": enc(body.person_location),
+        "approximate_age": body.approximate_age, "minor_involved": body.minor_involved,
         "immediate_danger": body.immediate_danger, "digest": digest, "assistance": assistance, "created_at": iso(),
     })
     await db.contacts.insert_one({
@@ -185,58 +196,21 @@ async def submit_report(body: ReportIn, request: Request):
         "method": "" if body.anonymous else body.contact_method,
         "value_enc": "" if body.anonymous else enc(body.contact_value),
         "safety_notes_enc": "" if body.anonymous else enc(body.contact_safety_notes),
+        "follow_up_enc": enc(body.follow_up_request),
     })
     await audit("public:reporter", "case.submitted", "report", case["case_id"], f"urgency={urgency}")
-    return {"case_id": case["case_id"], "access_code": code, "urgency": urgency, "created_at": case["created_at"]}
+    return {"case_id": case["case_id"], "access_code": code, "urgency": urgency, "created_at": case["created_at"],
+            "received_by": f"{program['operator_name']} program staff", "recipients": program["recipients"]}
 
 
 @router.post("/confessions")
-async def submit_confession(body: ConfessionIn, request: Request):
-    if not body.own_conduct_ack or not body.review_ack:
-        raise HTTPException(status_code=422, detail="Please confirm both acknowledgements before submitting.")
-    assistance = _assistance_doc(body.assistance)
-    await rate_limit(request, "submit", 8, 60)
-    urgency = "urgent" if body.others_at_risk == "yes" else "priority"
-    flags = ["others_at_risk_reported"] if body.others_at_risk == "yes" else []
-    case, code = await _new_case("confession", "own_conduct", urgency, flags)
-    await db.confessions.insert_one({
-        "case_id": case["case_id"], "name_enc": enc(body.name), "name_type": body.name_type,
-        "statement_enc": enc(body.statement), "acknowledgement_enc": enc(body.acknowledgement),
-        "prayer_text_enc": enc(body.prayer_text), "others_at_risk": body.others_at_risk,
-        "assistance": assistance, "created_at": iso(),
-    })
-    await audit("public:confessor", "case.submitted", "confession", case["case_id"], f"urgency={urgency}")
-    return {"case_id": case["case_id"], "access_code": code, "urgency": urgency, "created_at": case["created_at"]}
+async def submit_confession():
+    raise HTTPException(status_code=410, detail="Confessions are not accepted through this website. You can pray privately without sending anything.")
 
 
 @router.post("/cases/{case_id}/evidence")
-async def upload_evidence(case_id: str, request: Request, access_code: str = Form(...), file: UploadFile = File(...)):
-    await rate_limit(request, "evidence", 20, 60)
-    case = await _case_by_access(case_id, access_code)
-    if case["intake_type"] != "report":
-        raise HTTPException(status_code=400, detail="Attachments are only accepted for reports.")
-    if await db.evidence.count_documents({"case_id": case["case_id"]}) >= MAX_FILES_PER_CASE:
-        raise HTTPException(status_code=400, detail=f"A case can hold up to {MAX_FILES_PER_CASE} files.")
-    ext = (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
-    if ext not in ALLOWED_EXT:
-        raise HTTPException(status_code=400, detail="Allowed file types: JPG, PNG, WEBP, PDF, TXT.")
-    data = await file.read()
-    if len(data) == 0 or len(data) > MAX_FILE_BYTES:
-        raise HTTPException(status_code=400, detail="Each file must be under 10 MB.")
-    if ext in MAGIC and not any(data.startswith(m) for m in MAGIC[ext]):
-        raise HTTPException(status_code=400, detail="The file contents do not match its type.")
-    evidence_id = new_id()
-    path = f"{os.environ['APP_STORAGE_PREFIX']}/evidence/{case['case_id']}/{evidence_id}.{ext}"
-    result = await asyncio.to_thread(put_object, path, data, ALLOWED_EXT[ext])
-    digest = sha256_hex(data)
-    await db.evidence.insert_one({
-        "id": evidence_id, "case_id": case["case_id"], "storage_path": result["path"],
-        "original_filename": file.filename[:200], "content_type": ALLOWED_EXT[ext], "size": len(data),
-        "sha256": digest, "is_deleted": False, "created_at": iso(),
-        "custody": [{"at": iso(), "actor": "submitter", "action": "uploaded", "sha256": digest}],
-    })
-    await audit("public:reporter", "evidence.uploaded", "evidence", evidence_id, f"case={case['case_id']} sha256={digest[:16]}")
-    return {"id": evidence_id, "filename": file.filename, "size": len(data)}
+async def upload_evidence(case_id: str):
+    raise HTTPException(status_code=403, detail="Evidence uploads are turned off. Please give evidence directly to the official agency handling the report.")
 
 
 @router.post("/status")

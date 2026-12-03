@@ -13,6 +13,7 @@ from pymongo import ASCENDING, DESCENDING, IndexModel
 from starlette.middleware.cors import CORSMiddleware
 
 from core import db, client, iso, new_id, hash_password, init_storage
+from routes_program import router as program_router, seed_program
 from routes_auth import router as auth_router
 from routes_public import router as public_router
 from routes_staff import router as staff_router
@@ -36,6 +37,9 @@ INDEXES: dict[str, list[IndexModel]] = {
     "prayer_requests": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status_created")],
     "scriptures": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("order", ASCENDING)], name="order")],
     "audit_events": [IndexModel([("seq", ASCENDING)], name="seq", unique=True), IndexModel([("record_id", ASCENDING)], name="record_id")],
+    "agency_contacts": [IndexModel([("case_id", ASCENDING), ("contacted_at", ASCENDING)], name="case_contacted")],
+    "directory": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "settings": [IndexModel([("key", ASCENDING)], name="key", unique=True)],
 }
 
 ADAPT_NOTE = "Adapted from KJV: divine names and pronouns capitalized"
@@ -70,6 +74,7 @@ async def seed() -> None:
         await db.scriptures.insert_many([{"id": new_id(), "reference": ref, "original_text": orig, "adapted_text": adapted,
                                           "adaptation_note": ADAPT_NOTE if adapted else "", "active": True, "order": i, "created_at": iso()}
                                          for i, (ref, orig, adapted) in enumerate(SEED_VERSES)])
+    await seed_program("JESUS CHRIST FISHER OF MEN")
 
 
 app = FastAPI()
@@ -84,6 +89,7 @@ async def root():
 api_router.include_router(auth_router)
 api_router.include_router(public_router)
 api_router.include_router(staff_router)
+api_router.include_router(program_router)
 app.include_router(api_router)
 
 app.add_middleware(

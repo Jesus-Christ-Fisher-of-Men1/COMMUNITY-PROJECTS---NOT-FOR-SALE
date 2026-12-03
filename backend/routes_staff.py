@@ -21,7 +21,21 @@ class CaseUpdate(BaseModel):
     conflict_flag: Optional[bool] = None
     safeguarding_escalated: Optional[bool] = None
     public_status_note: Optional[str] = Field(default=None, max_length=300)
+    required_routes: Optional[list[Literal["police", "dcf"]]] = None
     reason: str = Field(min_length=3, max_length=1000)
+
+
+class AgencyContactIn(BaseModel):
+    agency_type: Literal["police", "dcf", "crime_stoppers", "fbi", "other"]
+    recipient: str = Field(min_length=2, max_length=300)
+    outcome: Literal["completed", "attempt"]
+    basis: Literal["legal_duty", "discretionary"]
+    consent_obtained: bool = False
+    details_shared: str = Field(default="", max_length=2000)
+    reference: str = Field(default="", max_length=200)
+    contacted_at: str = Field(min_length=10, max_length=40)
+    follow_up_assigned_to: str = ""
+    follow_up_note: str = Field(default="", max_length=500)
 
 
 class NoteIn(BaseModel):
@@ -143,10 +157,11 @@ async def case_detail(case_id: str, user: dict = Depends(require_roles(*CASE_ROL
             "date_unknown": r["date_unknown"], "location": dec(r["location_enc"]), "location_unknown": r["location_unknown"],
             "people_involved": dec(r["people_involved_enc"]), "minor_involved": r["minor_involved"],
             "immediate_danger": r["immediate_danger"], "assistance": _assistance_view(r.get("assistance")), "created_at": r["created_at"],
+            "person_location": dec(r.get("person_location_enc", "")), "approximate_age": r.get("approximate_age", ""),
         }
         c = await db.contacts.find_one({"case_id": case_id}, {"_id": 0})
         out["contact"] = {"anonymous": c["anonymous"], "name": dec(c["name_enc"]), "method": c["method"],
-                          "value": dec(c["value_enc"]), "safety_notes": dec(c["safety_notes_enc"])}
+                          "value": dec(c["value_enc"]), "safety_notes": dec(c["safety_notes_enc"]), "follow_up": dec(c.get("follow_up_enc", ""))}
     else:
         f = await db.confessions.find_one({"case_id": case_id}, {"_id": 0})
         out["submission"] = {
@@ -163,6 +178,8 @@ async def case_detail(case_id: str, user: dict = Depends(require_roles(*CASE_ROL
     out["evidence"] = await db.evidence.find({"case_id": case_id, "is_deleted": False}, {"_id": 0, "storage_path": 0}).to_list(20)
     history = await db.audit_events.find({"record_id": case_id}, {"_id": 0, "hash": 0, "prev_hash": 0}).sort("seq", -1).to_list(100)
     out["history"] = history
+    contacts = await db.agency_contacts.find({"case_id": case_id}, {"_id": 0}).sort("contacted_at", 1).to_list(200)
+    out["agency_contacts"] = [{**{k: v for k, v in x.items() if k != "details_enc"}, "details_shared": dec(x["details_enc"])} for x in contacts]
     await audit(user["email"], "case.viewed", "case", case_id)
     return out
 
@@ -199,6 +216,8 @@ async def update_case(case_id: str, body: CaseUpdate, user: dict = Depends(requi
         changes["safeguarding_escalated"] = body.safeguarding_escalated
         if body.safeguarding_escalated and case["status"] in ("received", "in_review"):
             changes["status"] = "escalated"
+    if body.required_routes is not None and sorted(body.required_routes) != sorted(case.get("required_routes", [])):
+        changes["required_routes"] = sorted(set(body.required_routes))
     if body.public_status_note is not None and body.public_status_note != case.get("public_status_note", ""):
         changes["public_status_note"] = body.public_status_note
     if not changes:
@@ -218,6 +237,28 @@ async def recuse(case_id: str, body: RecuseIn, user: dict = Depends(require_role
         update["$set"].update({"assigned_to": None, "assigned_name": None})
     await db.cases.update_one({"case_id": case_id}, update)
     await audit(user["email"], "case.conflict_declared", "case", case_id, body.reason)
+    return {"ok": True}
+
+
+@router.post("/cases/{case_id}/agency-contacts")
+async def add_agency_contact(case_id: str, body: AgencyContactIn, user: dict = Depends(require_roles(*CASE_ROLES))):
+    await _load_case(case_id, user)
+    if body.basis == "discretionary" and not body.consent_obtained:
+        raise HTTPException(status_code=400, detail="A discretionary referral needs the person's permission first. Record that permission was given.")
+    assignee_name = None
+    if body.outcome == "attempt":
+        staff = await db.users.find_one({"id": body.follow_up_assigned_to, "active": True}, {"_id": 0})
+        if not staff or staff["role"] not in CASE_ROLES:
+            raise HTTPException(status_code=400, detail="An unsuccessful attempt needs a staff member assigned to follow up.")
+        assignee_name = staff["name"]
+    doc = {"id": new_id(), "case_id": case_id, **body.model_dump(exclude={"details_shared"}), "details_enc": enc(body.details_shared),
+           "follow_up_name": assignee_name, "created_by_name": user["name"], "created_at": iso()}
+    await db.agency_contacts.insert_one(doc)
+    update = {"$set": {"updated_at": iso()}}
+    if body.outcome == "completed":
+        update["$addToSet"] = {"completed_routes": body.agency_type}
+    await db.cases.update_one({"case_id": case_id}, update)
+    await audit(user["email"], f"agency.contact_{body.outcome}", "case", case_id, f"type={body.agency_type} recipient={body.recipient} basis={body.basis}")
     return {"ok": True}
 
 
